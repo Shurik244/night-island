@@ -101,6 +101,7 @@ impl PetDesign {
             Character::Robot | Character::RobotOld => (PetBody::Robot, [149, 164, 184], [56, 63, 82], false),
             Character::Pixel | Character::PixelOld => (PetBody::Robot, [108, 205, 162], [178, 232, 203], false),
             Character::Blob | Character::BlobOld => (PetBody::Ghost, [177, 160, 229], [217, 206, 250], false),
+            Character::Limitoed => (PetBody::Robot, [115, 84, 199], [255, 222, 102], false),
             Character::Spark | Character::Eyes | Character::SparkOld | Character::EyesOld => {
                 (PetBody::Ghost, [239, 239, 247], [255, 255, 255], false)
             }

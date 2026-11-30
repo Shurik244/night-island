@@ -22,6 +22,7 @@ pub enum Character {
     Blob,
     Bear,
     Custom,
+    Limitoed,
     PixelOld,
     SparkOld,
     EyesOld,
@@ -31,22 +32,23 @@ pub enum Character {
 }
 
 impl Character {
-    pub const ALL: [Character; 15] = [
-        Character::None,
-        Character::Pixel,
-        Character::Spark,
-        Character::Eyes,
-        Character::Cat,
-        Character::Robot,
-        Character::Blob,
-        Character::Bear,
-        Character::Custom,
-        Character::PixelOld,
-        Character::SparkOld,
-        Character::EyesOld,
-        Character::CatOld,
-        Character::RobotOld,
-        Character::BlobOld,
+    pub const ALL: [Character; 16] = [
+        Self::None,
+        Self::Limitoed,
+        Self::Pixel,
+        Self::Spark,
+        Self::Eyes,
+        Self::Cat,
+        Self::Robot,
+        Self::Blob,
+        Self::Bear,
+        Self::Custom,
+        Self::PixelOld,
+        Self::SparkOld,
+        Self::EyesOld,
+        Self::CatOld,
+        Self::RobotOld,
+        Self::BlobOld,
     ];
 
     pub fn name(self) -> &'static str {
@@ -60,6 +62,7 @@ impl Character {
             Character::Blob => "Blob",
             Character::Bear => "Bear",
             Character::Custom => "Custom pet",
+            Character::Limitoed => "Limitoed",
             Character::PixelOld => "Pixel (old)",
             Character::SparkOld => "Spark (old)",
             Character::EyesOld => "Eyes (old)",
@@ -286,6 +289,7 @@ pub fn draw_with_design(
         Character::Blob => draw_blob(p, s, &pose),
         Character::Bear => draw_designed(p, s, &pose, super::pet_design::PetDesign::bear()),
         Character::Custom => draw_designed(p, s, &pose, design.unwrap_or_else(|| super::pet_design::PetDesign::bear())),
+        Character::Limitoed => draw_limitoed(p, s, &pose),
         Character::PixelOld
         | Character::SparkOld
         | Character::EyesOld
@@ -323,6 +327,7 @@ fn drawing_bounds(
             (cx - radius, cy - 2.0 - radius, cx + radius, cy - 2.0 + radius)
         }
         Character::Cat => (cx - 11.5, cy - 14.0, cx + 11.5, cy + 10.1 + pose.motion.behavior.walk * 1.4),
+        Character::Limitoed => (cx - 13.0, cy - 13.0, cx + 13.0, cy + 9.0),
         Character::Robot => {
             let glow = if pose.reaction == Reaction::Music { 1.8 + pose.beat * 1.4 } else { 1.8 };
             (cx - 12.0, cy - 13.2 - glow, cx + 12.0, cy + 8.0)
@@ -402,6 +407,56 @@ fn zzz(p: &Painter, s: f32, pose: &Pose) -> Result<()> {
         DWRITE_TEXT_ALIGNMENT_CENTER,
         c(WHITE, 0.7),
     )
+}
+
+fn draw_limitoed(p: &Painter, s: f32, pose: &Pose) -> Result<()> {
+    const SPRITE: [&[u8; 13]; 11] = [
+        b"...a.....a...",
+        b"....a...a....",
+        b"....hhhhh.g..",
+        b"....hhhhhg.g.",
+        b"aa.vvvsvvvgaa",
+        b"..vlvvsvlvv..",
+        b"aavvvvsvvvvaa",
+        b"..vvvvsvvvv..",
+        b"aavvlvsvlvvaa",
+        b"...vvvsvvv...",
+        b"....vvsvv....",
+    ];
+    let cell = 2.0 * s;
+    let (left, top) = ((7.0 + pose.shake()) * s, (4.0 + pose.bob()) * s);
+    let gait = pose.motion.behavior;
+    let step = gait.stride.sin() * gait.walk * 0.45;
+    let closed = pose.blink || pose.reaction == Reaction::Sleep;
+    for (row, pixels) in SPRITE.iter().enumerate() {
+        for (col, pixel) in pixels.iter().copied().enumerate() {
+            let x = left + col as f32 * cell;
+            let mut y = top + row as f32 * cell;
+            let color = match pixel {
+                b'a' => {
+                    if row >= 4 {
+                        let phase = if (row == 6) == (col < 6) { 1.0 } else { -1.0 };
+                        y += step * phase * cell;
+                    }
+                    (0.24, 0.24, 0.29)
+                }
+                b'h' => (0.22, 0.16, 0.40),
+                b's' => (0.30, 0.20, 0.57),
+                b'v' => (0.45, 0.33, 0.78),
+                b'l' => (0.61, 0.49, 0.89),
+                b'g' => mix((0.87, 0.74, 0.39), (1.0, 0.91, 0.62), pose.beat * 0.65),
+                _ => continue,
+            };
+            p.fill_rect((x, y, x + cell, y + cell), c(color, 1.0))?;
+        }
+    }
+    let (eye_top, eye_height) = if closed { (3.36, 0.28) } else { (3.0, 1.0) };
+    for col in [5.0, 7.0] {
+        let x = left + (col + pose.look.0 * 0.22) * cell;
+        let y = top + (eye_top + pose.look.1 * 0.15) * cell;
+        p.fill_rect((x, y, x + cell, y + eye_height * cell), c((1.0, 0.87, 0.40), 1.0))?;
+    }
+    zzz(p, s, pose)
 }
 
 fn draw_pixel(p: &Painter, s: f32, pose: &Pose) -> Result<()> {
@@ -954,8 +1009,9 @@ mod tests {
     fn stepping_wraps_in_both_directions() {
         assert_eq!(Character::None.step(false), Character::BlobOld);
         assert_eq!(Character::BlobOld.step(true), Character::None);
-        assert_eq!(Character::Pixel.step(true), Character::Spark);
-        assert_eq!(Character::Pixel.step(false), Character::None);
+        assert_eq!(Character::None.step(true), Character::Limitoed);
+        assert_eq!(Character::Limitoed.step(true), Character::Pixel);
+        assert_eq!(Character::Custom.step(true), Character::PixelOld);
     }
 
     #[test]

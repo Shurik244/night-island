@@ -1112,7 +1112,10 @@ impl App {
                 }
             }
             view::SetHit::Label => {}
-            view::SetHit::Select => self.ui.sw.dropdown = Some(id),
+            view::SetHit::Select => {
+                self.ui.sw.dropdown_first = 0;
+                self.ui.sw.dropdown = Some(id);
+            }
             view::SetHit::Toggle => {
                 let on = !view::toggle_get(id, &self.settings);
                 view::toggle_set(id, &mut self.settings, on);
@@ -1207,6 +1210,10 @@ impl App {
 
     pub(in crate::island) fn on_sw_wheel(&mut self, delta: i32) {
         if self.ui.sw.guide.as_ref().is_some_and(|guide| guide.visible) {
+            return;
+        }
+        if view::scroll_dropdown(self.sw_size(), self.dpi_scale, &mut self.ui, delta) {
+            self.render_settings_win();
             return;
         }
         self.ui.sw.dropdown = None;

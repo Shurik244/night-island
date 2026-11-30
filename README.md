@@ -98,7 +98,7 @@ When Home is opened from the music pill, its cover moves between the compact slo
 
 ### Desktop pets
 
-Drag a character out of the collapsed island to release it; drag it back over the island to dock it. Pets breathe, follow the pointer smoothly, blink, react to gentle pointer strokes, stretch while carried and settle when released. Bear joins the character list. Music controls and the mini AI chat remain available beside every detached character, including custom pets.
+Drag a character out of the collapsed island to release it; drag it back over the island to dock it. Pets breathe, follow the pointer smoothly, blink, react to gentle pointer strokes, stretch while carried and settle when released. The character list includes Limitoed, a purple pixel beetle. Music controls and the mini AI chat remain available beside every detached character, including custom pets from the Pet Studio.
 
 **Settings → Island → Pet animation quality** offers reduced motion, economical (up to 20 FPS), balanced (up to 30 FPS) and smooth (up to 60 FPS). The pet has its own frame budget, lowers its refresh rate at rest and while sleeping, and stops drawing in gaming mode.
 
