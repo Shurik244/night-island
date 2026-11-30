@@ -445,6 +445,7 @@ fn phrase(s: &str) -> Option<&'static str> {
         }
         "Choose a PNG, JPEG or WebP photo for your pet" => "Выбери фото питомца в PNG, JPEG или WebP",
         "Bear" => "Медведь",
+        "Limitoed" => "Лимитоед",
         "Custom pet" => "Свой питомец",
         "My pet" => "Мой питомец",
         "Pet animation quality" => "Анимация питомца",

@@ -348,6 +348,7 @@ pub struct SwUi {
     pub drag: Option<Sid>,
     pub field: Option<Field>,
     pub dropdown: Option<Sid>,
+    pub dropdown_first: usize,
     pub caret_on: bool,
     pub search_press: bool,
     pub capturing: Option<Hotkey>,
@@ -1527,7 +1528,24 @@ fn row_rects(l: &Layout, scale: f32, top: f32) -> (Rect, Rect) {
 
 const DROP_ITEM_H: f32 = 30.0;
 
-fn dropdown_rects(size: (f32, f32), scale: f32, ui: &UiState) -> Option<(Rect, Vec<Rect>)> {
+struct Dropdown {
+    bounds: Rect,
+    first: usize,
+    visible: usize,
+    total: usize,
+}
+
+impl Dropdown {
+    fn rows(&self, scale: f32) -> impl Iterator<Item = (usize, Rect)> + '_ {
+        let inset = if self.visible < self.total { 12.0 } else { 4.0 } * scale;
+        (0..self.visible).map(move |row| {
+            let top = self.bounds.1 + (4.0 + row as f32 * DROP_ITEM_H) * scale;
+            (self.first + row, (self.bounds.0 + 4.0 * scale, top, self.bounds.2 - inset, top + DROP_ITEM_H * scale))
+        })
+    }
+}
+
+fn dropdown_rects(size: (f32, f32), scale: f32, ui: &UiState) -> Option<Dropdown> {
     let id = ui.sw.dropdown?;
     let (names, _) = cycle_options(id, &ui.cfg);
     if names.is_empty() {
@@ -1539,17 +1557,29 @@ fn dropdown_rects(size: (f32, f32), scale: f32, ui: &UiState) -> Option<(Rect, V
         _ => None,
     })?;
     let (_, ctl) = row_rects(&l, scale, top);
-    let h = names.len() as f32 * DROP_ITEM_H * scale + 8.0 * scale;
+    let upper = (TITLE_H + 8.0) * scale;
+    let lower = size.1 - 8.0 * scale;
+    let capacity = (((lower - upper) / scale - 8.0) / DROP_ITEM_H).floor() as usize;
+    let visible = names.len().min(capacity);
+    if visible == 0 {
+        return None;
+    }
+    let h = (visible as f32 * DROP_ITEM_H + 8.0) * scale;
     let below = ctl.3 + 4.0 * scale;
-    let y0 = if below + h <= size.1 - 8.0 * scale { below } else { (ctl.1 - 4.0 * scale - h).max(8.0 * scale) };
-    let list = (ctl.0, y0, ctl.2, y0 + h);
-    let items = (0..names.len())
-        .map(|k| {
-            let t = list.1 + 4.0 * scale + k as f32 * DROP_ITEM_H * scale;
-            (list.0 + 4.0 * scale, t, list.2 - 4.0 * scale, t + DROP_ITEM_H * scale)
-        })
-        .collect();
-    Some((list, items))
+    let preferred = if below + h <= lower { below } else { ctl.1 - 4.0 * scale - h };
+    let y0 = preferred.clamp(upper, (lower - h).max(upper));
+    let total = names.len();
+    let first = ui.sw.dropdown_first.min(total - visible);
+    Some(Dropdown { bounds: (ctl.0, y0, ctl.2, y0 + h), first, visible, total })
+}
+
+pub fn scroll_dropdown(size: (f32, f32), scale: f32, ui: &mut UiState, delta: i32) -> bool {
+    let Some(menu) = dropdown_rects(size, scale, ui) else { return false };
+    let steps = (delta.unsigned_abs().div_ceil(120) * 3) as usize;
+    let first = if delta > 0 { menu.first.saturating_sub(steps) } else { menu.first + steps };
+    ui.sw.dropdown_first = first.min(menu.total - menu.visible);
+    ui.sw.hover = None;
+    true
 }
 
 fn title_buttons(size: (f32, f32), scale: f32) -> (Rect, Rect) {
@@ -1574,11 +1604,11 @@ pub fn sw_title_zone(size: (f32, f32), scale: f32, px: f32, py: f32) -> Option<T
 
 pub fn sw_hit(size: (f32, f32), scale: f32, ui: &UiState, px: f32, py: f32) -> Option<SwHit> {
     let l = layout(size, scale, ui);
-    if let Some((list, items)) = dropdown_rects(size, scale, ui) {
-        if let (Some(id), Some(k)) = (ui.sw.dropdown, items.iter().position(|r| inside(*r, px, py))) {
+    if let Some(menu) = dropdown_rects(size, scale, ui) {
+        if let (Some(id), Some((k, _))) = (ui.sw.dropdown, menu.rows(scale).find(|(_, r)| inside(*r, px, py))) {
             return Some(SwHit::Pick(id, k));
         }
-        if inside(list, px, py) {
+        if inside(menu.bounds, px, py) {
             return None;
         }
     }
@@ -2101,7 +2131,8 @@ pub fn paint_settings_window(p: &Painter, size: (f32, f32), scale: f32, ui: &UiS
     p.pop_clip();
     result?;
 
-    if let (Some(id), Some((list, items))) = (ui.sw.dropdown, dropdown_rects(size, scale, ui)) {
+    if let (Some(id), Some(menu)) = (ui.sw.dropdown, dropdown_rects(size, scale, ui)) {
+        let list = menu.bounds;
         let (names, now) = cycle_options(id, &ui.cfg);
         let (pr, pg, pb) = crate::ui::theme::panel();
         let lift = |c: f32| c + (1.0 - c) * 0.12;
@@ -2112,7 +2143,7 @@ pub fn paint_settings_window(p: &Painter, size: (f32, f32), scale: f32, ui: &UiS
         )?;
         p.fill_round_rect(list, 10.0 * scale, rgba(lift(pr), lift(pg), lift(pb), 1.0))?;
         p.stroke_round_rect(list, 10.0 * scale, scale, rgba(1.0, 1.0, 1.0, 0.14))?;
-        for (k, (name, r)) in names.iter().zip(items).enumerate() {
+        for (k, r) in menu.rows(scale) {
             let hot = ui.sw.hover == Some(SwHit::Pick(id, k));
             if k == now {
                 p.fill_round_rect(r, 7.0 * scale, acc(0.35))?;
@@ -2120,7 +2151,7 @@ pub fn paint_settings_window(p: &Painter, size: (f32, f32), scale: f32, ui: &UiS
                 p.fill_round_rect(r, 7.0 * scale, rgba(1.0, 1.0, 1.0, 0.1))?;
             }
             p.text(
-                name,
+                names[k],
                 (r.0 + 10.0 * scale, r.1, r.2 - 28.0 * scale, r.3),
                 12.5 * scale,
                 if k == now { DWRITE_FONT_WEIGHT_SEMI_BOLD } else { DWRITE_FONT_WEIGHT_NORMAL },
@@ -2130,6 +2161,16 @@ pub fn paint_settings_window(p: &Painter, size: (f32, f32), scale: f32, ui: &UiS
             if k == now {
                 p.glyph('\u{E73E}', (r.2 - 26.0 * scale, r.1, r.2 - 4.0 * scale, r.3), 13.0 * scale, WHITE)?;
             }
+        }
+        if menu.visible < menu.total {
+            let track = list.3 - list.1 - 8.0 * scale;
+            let unit = track / menu.total as f32;
+            let top = list.1 + 4.0 * scale + unit * menu.first as f32;
+            p.fill_round_rect(
+                (list.2 - 8.0 * scale, top, list.2 - 4.0 * scale, top + unit * menu.visible as f32),
+                2.0 * scale,
+                rgba(1.0, 1.0, 1.0, 0.32),
+            )?;
         }
     }
 
@@ -2226,6 +2267,37 @@ mod tests {
         );
         assert!(rows.iter().any(|row| matches!(row, Item::Pair(Act::YandexAutoplay, ..))));
         assert!(rows.iter().any(|row| matches!(row, Item::Button(Act::YandexWave, _, true))));
+    }
+
+    #[test]
+    fn long_character_dropdown_keeps_every_row_reachable() {
+        for scale in [1.0, 1.5] {
+            let size = (SW_SIZE.0 * scale, 310.0 * scale);
+            let mut ui = UiState::new();
+            ui.sw.search = "Character".into();
+            ui.sw.dropdown = Some(Sid::Character);
+            let menu = dropdown_rects(size, scale, &ui).unwrap();
+            assert!(menu.visible < menu.total);
+            assert!(menu.bounds.1 >= TITLE_H * scale && menu.bounds.3 <= size.1);
+            let (_, first) = menu.rows(scale).next().unwrap();
+            assert_eq!(
+                sw_hit(size, scale, &ui, first.0 + scale, first.1 + scale),
+                Some(SwHit::Pick(Sid::Character, 0))
+            );
+
+            assert!(scroll_dropdown(size, scale, &mut ui, -1200));
+            let menu = dropdown_rects(size, scale, &ui).unwrap();
+            let (index, last) = menu.rows(scale).last().unwrap();
+            assert_eq!(index, menu.total - 1);
+            assert_eq!(
+                sw_hit(size, scale, &ui, last.0 + scale, last.1 + scale),
+                Some(SwHit::Pick(Sid::Character, index))
+            );
+            assert!(scroll_dropdown(size, scale, &mut ui, 1200));
+            assert_eq!(ui.sw.dropdown_first, 0);
+            cycle_pick(Sid::Character, &mut ui.cfg, 0);
+            assert_eq!(ui.cfg.character, crate::ui::characters::Character::None);
+        }
     }
 
     #[test]
