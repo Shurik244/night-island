@@ -127,8 +127,6 @@ const NOTIFICATIONS: [(Sid, &str, Kind); 21] = [
     (Sid::NotifySteam, "Steam games (started, ended)", Kind::Toggle),
 ];
 
-const ACTIVITY: [(Sid, &str, Kind); 1] = [(Sid::ActivityAi, "Sort unknown programs with AI", Kind::Toggle)];
-
 const ABOUT: [(Sid, &str, Kind); 3] = [
     (Sid::UpdateCheck, "Check for updates", Kind::Toggle),
     (Sid::UpdateBeta, "Receive beta versions", Kind::Toggle),
@@ -212,7 +210,7 @@ pub const GROUPS: [Group; 19] = [
         sections: &[(0, "System"), (11, "Clipboard and keys"), (14, "Apps and services")],
     },
     Group { glyph: '\u{E950}', name: "System", rows: &[], custom: Some(metrics_items), sections: &[] },
-    Group { glyph: '\u{E823}', name: "Activity", rows: &ACTIVITY, custom: Some(activity_items), sections: &[] },
+    Group { glyph: '\u{E823}', name: "Activity", rows: &[], custom: Some(activity_items), sections: &[] },
     Group { glyph: '\u{E71B}', name: "Integrations", rows: &[], custom: Some(integration_items), sections: &[] },
     Group { glyph: '\u{E720}', name: "Assistant", rows: &[], custom: Some(assistant_items), sections: &[] },
     Group {
@@ -306,6 +304,7 @@ pub enum Act {
     GameAlwaysShow,
     GameTreatAsGame,
     GameAutomatic,
+    GameCheckWithAi,
     GameAiSettings,
     GameRemoveRule(usize),
     AiRemoveKey,
@@ -315,6 +314,7 @@ pub enum Act {
     TtsRemoveKey,
     WakeSave,
     GroupAdd,
+    ActivityAiSort,
     GroupDelete(i64),
     UpdateCheck,
     UpdateDownload,
@@ -447,13 +447,13 @@ fn game_mode_items(ui: &UiState) -> Vec<Item> {
     let mut out = vec![
         Item::Heading("Game mode"),
         Item::Row(Sid::GameMode, "Game mode", Kind::Toggle),
-        Item::Row(Sid::GameAi, "Learn unknown apps with AI", Kind::Toggle),
         Item::Row(Sid::GameWindowed, "Hide in windowed games too", Kind::Toggle),
         Item::Note("AI sees only the executable name and product description."),
         Item::Note("No window titles, screenshots or full paths are sent."),
         Item::Note("Unknown apps stay visible until classified. Desktop and Island windows are never games."),
     ];
-    if ui.cfg.game_ai && !crate::services::ai::has_key(ui.cfg.ai.provider) {
+    let ai_ready = crate::services::ai::has_key(ui.cfg.ai.provider);
+    if !ai_ready {
         out.push(Item::Note("Without an AI key, built-in rules and your own rules still work."));
         out.push(Item::Button(Act::GameAiSettings, "Set up the AI model".into(), true));
     }
@@ -461,6 +461,11 @@ fn game_mode_items(ui: &UiState) -> Vec<Item> {
         out.push(Item::Section("Last active app"));
         out.push(Item::Text(name));
         out.push(Item::Text(crate::ui::i18n::tr(&status).into_owned()));
+        out.push(Item::Button(
+            Act::GameCheckWithAi,
+            "Check this app with AI".into(),
+            ai_ready && crate::platform::game_mode::can_check_last(),
+        ));
         out.push(Item::Button(Act::GameAlwaysShow, "Always show the island in this app".into(), true));
         out.push(Item::Button(Act::GameTreatAsGame, "Treat this app as a game".into(), true));
         out.push(Item::Button(Act::GameAutomatic, "Recognize this app automatically".into(), true));
@@ -888,11 +893,12 @@ fn about_items(ui: &UiState) -> Vec<Item> {
 
 fn activity_items(ui: &UiState) -> Vec<Item> {
     let mut out = vec![Item::Heading("Activity")];
-    for &(id, label, kind) in &ACTIVITY {
-        out.push(Item::Row(id, label, kind));
-    }
-    out.push(Item::Note("Off by default. Programs are grouped by a built-in table first, and by your choices."));
-    out.push(Item::Note("On: the file names of programs nothing else knows (nothing more) go to your AI service."));
+    out.push(Item::Button(
+        Act::ActivityAiSort,
+        "Sort unknown programs with AI".into(),
+        ui.cfg.activity_track && ui.activity.ai_used < crate::services::ai::SORT_REQUESTS_PER_DAY,
+    ));
+    out.push(Item::Note("Click to send the file names of ungrouped programs to your AI service."));
     out.push(Item::Text(format!(
         "{} {} / {}",
         crate::ui::i18n::tr("AI requests today:"),

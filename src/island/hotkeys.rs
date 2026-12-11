@@ -34,7 +34,6 @@ pub(in crate::island) fn unregister_hotkeys(hwnd: HWND) {
 
 impl App {
     pub(in crate::island) fn start_game_watch(&mut self) {
-        crate::platform::game_mode::configure(self.settings.game_mode && self.settings.game_ai);
         if self.settings.game_mode {
             winevent::start(self.hwnd);
             self.set_timer(Timer::Game, GAME_POLL_MS);
@@ -66,7 +65,7 @@ impl App {
             return;
         }
         let gaming = crate::platform::game_mode::foreground().is_some_and(|probe| {
-            let game = crate::platform::game_mode::is_game(&probe, self.settings.game_ai, self.hwnd);
+            let game = crate::platform::game_mode::is_game(&probe);
             let hide = if probe.fullscreen {
                 game || crate::platform::game_mode::hides_when_fullscreen(&probe.path)
             } else {

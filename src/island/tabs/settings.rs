@@ -154,7 +154,6 @@ impl App {
                     }
                 }
                 ActivityTrack => self.start_activity(),
-                ActivityAi => self.reload_groups(),
                 VpnPill => {
                     self.ui.vpn = vpn::state();
                     self.update_eq();
@@ -203,7 +202,7 @@ impl App {
                 PillBlur => self.set_blur(self.state == State::Expanded),
                 Capture => self.apply_capture(),
                 CaptureSelf => capture::set_hide_self(self.settings.capture_self_hidden),
-                GameMode | GameAi | GameWindowed => self.start_game_watch(),
+                GameMode | GameWindowed => self.start_game_watch(),
                 Weather => weather::set_enabled(self.settings.weather),
                 Language => {
                     crate::ui::i18n::set_ru(self.settings.language == crate::data::settings::Language::Ru);

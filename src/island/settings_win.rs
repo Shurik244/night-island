@@ -992,6 +992,11 @@ impl App {
             }
             view::Act::AiSave => self.save_ai(),
             view::Act::AiCheck => self.check_ai(),
+            view::Act::ActivityAiSort => self.sort_unknown(),
+            view::Act::GameCheckWithAi => {
+                crate::platform::game_mode::check_last_with_ai(self.hwnd);
+                self.render_settings_win();
+            }
             view::Act::GameAiSettings => {
                 if let Some(group) = view::GROUPS.iter().position(|g| g.name == "Assistant") {
                     self.open_settings_at(group);

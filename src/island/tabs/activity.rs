@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use crate::data::groups::{self, Source};
 use crate::tools::appgroups;
@@ -13,7 +13,6 @@ const MAX_STEP_SECS: i64 = 15;
 const FLUSH_SECS: i64 = 60;
 const SORT_MIN_SECS: i64 = 120;
 const SORT_BATCH: usize = 20;
-const SORT_PAUSE: Duration = Duration::from_secs(3600);
 
 #[derive(Default)]
 struct Pending {
@@ -25,7 +24,7 @@ struct Pending {
 
 thread_local! {
     static PENDING: RefCell<Pending> = RefCell::new(Pending::default());
-    static SORTING: RefCell<(Vec<String>, Option<Instant>)> = const { RefCell::new((Vec::new(), None)) };
+    static SORTING: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
 impl App {
@@ -76,7 +75,6 @@ impl App {
                 store.activity_add(day, &app, s);
             }
         }
-        self.sort_unknown();
         if self.state == State::Expanded && self.ui.tab == view::Tab::Home {
             self.refresh_screen_time();
             self.repaint_expanded();
@@ -106,17 +104,16 @@ impl App {
         self.render_settings_win();
     }
 
-    fn sort_unknown(&mut self) {
-        if !self.settings.activity_ai || !self.settings.activity_track {
+    pub(in crate::island) fn sort_unknown(&mut self) {
+        if !self.settings.activity_track || SORTING.with(|s| !s.borrow().is_empty()) {
             return;
         }
+        if !ai::has_key(self.settings.ai.provider) {
+            self.notify(Notice::Error, '\u{E783}', "No key is saved for this service");
+            return;
+        }
+        self.flush_activity();
         let Some(store) = &self.store else { return };
-        if !ai::has_key(self.settings.ai.provider) || SORTING.with(|s| !s.borrow().0.is_empty()) {
-            return;
-        }
-        if SORTING.with(|s| s.borrow().1.is_some_and(|t| Instant::now() < t)) {
-            return;
-        }
         let today = activity::today();
         if store.ai_sort_used(today) >= ai::SORT_REQUESTS_PER_DAY {
             return;
@@ -139,21 +136,21 @@ impl App {
             }
         }
         if names.is_empty() {
+            self.notify(Notice::Integrations, '\u{E73E}', "No unknown programs to sort");
             return;
         }
         let group_names: Vec<String> = groups.iter().map(|g| g.name.clone()).collect();
         if ai::ask_sort(self.hwnd, &names, &group_names) {
             store.ai_sort_count(today);
-            SORTING.with(|s| s.borrow_mut().0 = names);
+            SORTING.with(|s| *s.borrow_mut() = names);
             self.reload_groups();
         }
     }
 
     pub(in crate::island) fn on_sort(&mut self) {
         let Some(answer) = ai::take_sort_result() else { return };
-        let asked = SORTING.with(|s| std::mem::take(&mut s.borrow_mut().0));
+        let asked = SORTING.with(|s| std::mem::take(&mut *s.borrow_mut()));
         let (Some(store), Ok(reply)) = (&self.store, &answer) else {
-            SORTING.with(|s| s.borrow_mut().1 = Some(Instant::now() + SORT_PAUSE));
             if let Err(why) = answer {
                 let short: String = why.chars().take(70).collect();
                 self.notify_for(Notice::Error, '\u{E783}', &format!("Sorting programs: {short}"), 4500);
@@ -164,7 +161,6 @@ impl App {
         let names: Vec<String> = groups.iter().map(|g| g.name.clone()).collect();
         let found = appgroups::parse_assignments(reply, &asked, &names);
         if found.is_empty() {
-            SORTING.with(|s| s.borrow_mut().1 = Some(Instant::now() + SORT_PAUSE));
             return;
         }
         for (app, group) in &found {

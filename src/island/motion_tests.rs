@@ -838,16 +838,12 @@ fn native_tool_widgets_and_assistant_settings_preview() -> Result<()> {
         save(&settings, path, 940, 820);
     }
     ui.sw.group = view::GROUPS.iter().position(|g| g.name == "Game mode").unwrap();
-    crate::platform::game_mode::is_game(
-        &crate::platform::game_mode::Probe {
-            path: "C:\\Apps\\ChatGPT.exe".into(),
-            name: "ChatGPT.exe".into(),
-            fullscreen: true,
-            stamp: (0, 0),
-        },
-        false,
-        HWND::default(),
-    );
+    crate::platform::game_mode::is_game(&crate::platform::game_mode::Probe {
+        path: "C:\\Apps\\ChatGPT.exe".into(),
+        name: "ChatGPT.exe".into(),
+        fullscreen: true,
+        stamp: (0, 0),
+    });
     settings.paint(&gpu, |p| view::paint_settings_window(p, (940.0, 820.0), 1.0, &ui))?;
     if let Some(path) = std::env::var_os("NI_GAME_MODE_PREVIEW") {
         save(&settings, path, 940, 820);

@@ -2,9 +2,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::io::Read;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, mpsc};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::SystemTime;
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Threading::{
@@ -40,20 +39,10 @@ struct State {
     saved: Saved,
     last: Option<Probe>,
     pending: HashSet<String>,
-    failed: BTreeMap<String, Instant>,
+    failed: HashSet<String>,
 }
-static AI_ENABLED: AtomicBool = AtomicBool::new(false);
 static STATE: OnceLock<Mutex<State>> = OnceLock::new();
 static WRITING: Mutex<()> = Mutex::new(());
-pub fn configure(enabled: bool) {
-    let previous = AI_ENABLED.swap(enabled, Ordering::AcqRel);
-    if enabled
-        && !previous
-        && let Some(state) = STATE.get()
-    {
-        state.lock().unwrap_or_else(|e| e.into_inner()).failed.clear();
-    }
-}
 fn path() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("APPDATA")?).join("NightIsland").join("game-mode.json"))
 }
@@ -331,7 +320,7 @@ fn remember(probe: Probe, answer: Option<bool>) {
             }
         }
     } else {
-        state.failed.insert(probe.path, Instant::now());
+        state.failed.insert(probe.path);
     }
     drop(state);
     if answer.is_some() {
@@ -345,10 +334,6 @@ fn classify(probe: &Probe) -> Option<bool> {
 }
 fn run(rx: mpsc::Receiver<(Probe, isize)>) {
     while let Ok((probe, owner)) = rx.recv() {
-        if !AI_ENABLED.load(Ordering::Acquire) {
-            state().lock().unwrap_or_else(|e| e.into_inner()).pending.remove(&probe.path);
-            continue;
-        }
         let result = classify(&probe);
         remember(probe, result);
         unsafe {
@@ -381,22 +366,24 @@ fn decision(saved: &Saved, probe: &Probe) -> Option<bool> {
     }
     saved.learned.get(&probe.path).filter(|e| e.stamp == probe.stamp).map(|e| e.game)
 }
-pub fn is_game(probe: &Probe, allow_ai: bool, hwnd: HWND) -> bool {
+pub fn is_game(probe: &Probe) -> bool {
     let mut state = state().lock().unwrap_or_else(|e| e.into_inner());
     state.last = Some(probe.clone());
-    if let Some(game) = decision(&state.saved, probe) {
-        return game;
+    decision(&state.saved, probe).unwrap_or(false)
+}
+
+pub fn check_last_with_ai(hwnd: HWND) {
+    if !crate::services::ai::has_key(crate::services::ai::active_provider()) {
+        return;
     }
-    let retry = state.failed.get(&probe.path).is_none_or(|t| t.elapsed() > Duration::from_secs(600));
-    if allow_ai
-        && retry
-        && crate::services::ai::has_key(crate::services::ai::active_provider())
-        && state.pending.insert(probe.path.clone())
-    {
-        drop(state);
-        request(probe.clone(), hwnd);
+    let mut state = state().lock().unwrap_or_else(|e| e.into_inner());
+    let Some(probe) = state.last.clone() else { return };
+    if decision(&state.saved, &probe).is_some() || !state.pending.insert(probe.path.clone()) {
+        return;
     }
-    false
+    state.failed.remove(&probe.path);
+    drop(state);
+    request(probe, hwnd);
 }
 pub fn last_status() -> Option<(String, String)> {
     let state = state().lock().ok()?;
@@ -411,10 +398,20 @@ pub fn last_status() -> Option<(String, String)> {
         if entry.game { "Game: learned" } else { "App: learned" }
     } else if state.pending.contains(&probe.path) {
         "Checking this app with AI…"
+    } else if state.failed.contains(&probe.path) {
+        "AI could not classify this app"
     } else {
         "Unknown app: island stays visible"
     };
     Some((probe.name.clone(), label.into()))
+}
+
+pub fn can_check_last() -> bool {
+    let state = state().lock().unwrap_or_else(|e| e.into_inner());
+    state
+        .last
+        .as_ref()
+        .is_some_and(|probe| decision(&state.saved, probe).is_none() && !state.pending.contains(&probe.path))
 }
 pub fn set_rule(game: Option<bool>) {
     let mut state = state().lock().unwrap_or_else(|e| e.into_inner());
@@ -456,6 +453,23 @@ pub fn remove_rule(path: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn polling_an_unknown_app_never_queues_ai_classification() {
+        let probe = Probe {
+            path: r"c:\night-island-test\unclassified-app.exe".into(),
+            name: "unclassified-app.exe".into(),
+            fullscreen: true,
+            stamp: (1, 0),
+        };
+        for _ in 0..3 {
+            assert!(!is_game(&probe));
+        }
+        let state = state().lock().unwrap();
+        assert_eq!(state.last.as_ref().map(|last| &last.path), Some(&probe.path));
+        assert!(!state.pending.contains(&probe.path));
+    }
+
     #[test]
     #[ignore = "Classifies two executable names using the configured AI; does not save rules or inspect windows"]
     fn configured_ai_tells_a_game_from_a_desktop_utility() {

@@ -1765,6 +1765,12 @@ fn phrase(s: &str) -> Option<&'static str> {
         "7 days" => "7 дней",
         "Total" => "Всего",
         "Sort unknown programs with AI" => "Определять неизвестные программы нейросетью",
+        "Check this app with AI" => "Проверить это приложение нейросетью",
+        "AI could not classify this app" => "Нейросеть не смогла определить тип приложения",
+        "No unknown programs to sort" => "Нет неизвестных программ для сортировки",
+        "Click to send the file names of ungrouped programs to your AI service." => {
+            "По нажатию нейросети отправляются имена файлов программ без группы."
+        }
         "Off by default. Programs are grouped by a built-in table first, and by your choices." => {
             "По умолчанию выключено. Сначала работает встроенная таблица и ваши выборы."
         }
